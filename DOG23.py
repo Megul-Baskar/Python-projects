@@ -1,0 +1,15 @@
+from tkinter import *
+def function():
+    selection = "YOUR AGE IS = " + str(v.get())
+    l.config(text = selection)
+a = Tk()
+v = DoubleVar()
+l1=Label(a,text="SELECT YOUR AGE:.....")
+l1.pack()
+scale = Scale( a, variable = v )
+scale.pack(anchor=CENTER)
+b = Button(a, text="CLICK", command=function)
+b.pack(anchor=CENTER)
+l=Label(a)
+l.pack()
+a.mainloop()

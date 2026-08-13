@@ -1,0 +1,17 @@
+from tkinter import *
+from tkinter import ttk
+a=Tk()
+style =ttk.Style()
+style.theme_use('classic')
+pw = PanedWindow(orien=VERTICAL)
+l = Listbox(a,bg="blue")
+l.pack(side=LEFT)
+pw.add(l)
+r = Listbox(a,bg="white")
+r.pack(side=LEFT)
+pw.add(r)
+p = Listbox(a,bg="red")
+p.pack(side=LEFT)
+pw.add(p)
+pw.pack(fill=BOTH, expand=True)
+a.mainloop()
