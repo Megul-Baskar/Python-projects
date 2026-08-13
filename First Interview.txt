@@ -1,0 +1,14 @@
+First Interview
+Company: VDart
+Date: 20/3/2025
+Age: 13
+Time: 2:00 PM
+Interviewer: Mr. Derrick Alex
+-------------------------------------
+Work on floor: 21/3/2025
+Time: 9:00 AM - 1:00 PM
+-------------------------------------
+Based on: Data Analysis and Python Full Stack
+
+
+Sm-144

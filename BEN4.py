@@ -1,0 +1,23 @@
+from tkinter import *
+from datetime import *
+d=Tk()
+d.title('date')
+def process():
+    today = datetime.now()
+    yesterday = today-timedelta(1)
+    tomorow = today+timedelta(1)
+    en_today.insert(END, today.strftime('%d-%m-%y'))
+    en_yesterday.insert(END, yesterday.strftime('%d-%m-%y'))
+    en_tomorow.insert(END, tomorow.strftime('%d-%m-%y'))
+btn =Button(d,text='Submit',command=process)
+btn.grid(row=2,column=5)
+Label(d,text = 'Today',font = ('arial',14)).grid(row=2,column=1)
+Label(d,text = 'Yesterday',font = ('arial',14)).grid(row=3,column=1)
+Label(d,text = 'Tommorow',font = ('arial',14)).grid(row=4,column=1)
+en_today = Entry(d,font=('arial',14),width=20)
+en_today.grid(row=2,column=2)
+en_yesterday = Entry(d,font=('arial',14),width=20)
+en_yesterday.grid(row=3,column=2)
+en_tomorow = Entry(d,font=('arial',14),width=20)
+en_tomorow.grid(row=4,column=2)
+d.mainloop()

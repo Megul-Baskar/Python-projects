@@ -1,0 +1,35 @@
+from tkinter import *
+from tkinter import messagebox
+def login():
+    user=str(Entry.get(t1))
+    pass1=input(Entry.get(t2))
+    pass2=input(Entry.get(t3))
+    pass3=int(Entry.get(t4))
+    if user=="Megul Baskar" and pass1=="SM-144" and pass2=="M35U7.83N" and pass3==3188:
+        messagebox.showinfo("Success","LOGIN SUCCESSFULLY !  '')")
+    else:
+        messagebox.showinfo("Error","THATS IT, GAME OVER")
+        print("                    '\\\\\\\\\\\'                         '/////'")
+        print("                      '|||'           |||           '|||'")
+        print("                      '|||'           |||           '|||'")
+        print("                        '-'''''''''''''''''''''''''-' ")
+        print("                         '-''                   ''-' ")
+        print("                           '-''   ||||||||||  ''-'' ")
+        print("                               -''''''''''''''- ")
+a=Tk()
+a.geometry('700x400')
+l1=Label(a,text="USERNAME").place(x=20,y=30)
+t1=Entry(a,bd=3)
+t1.place(x=100,y=30)
+l2=Label(a,text="PASSWORD 1").place(x=20,y=70)
+t2=Entry(a,bd=3)
+t2.place(x=100,y=70)
+l3=Label(a,text="PASSWORD 2").place(x=20,y=110)
+t3=Entry(a,bd=3)
+t3.place(x=100,y=110)
+l4=Label(a,text="PASSWORD 3").place(x=20,y=150)
+t4=Entry(a,bd=3)
+t4.place(x=100,y=150)
+b=Button(a,text="LOGIN",font=("Agency FB",16),activebackground="red",activeforeground="black",
+         bg="black",fg="red",command=login).place(x=100,y=180)
+a.mainloop()

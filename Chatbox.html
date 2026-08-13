@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Simple Chatbox</title>
+    <style>
+        body { background: #222; color: #fff; font-family: Arial, sans-serif; }
+        .chatbox {
+            width: 420px;
+            max-width: calc(100% - 40px);
+            height: 540px;
+            background: #2b2b2b;
+            border-radius: 10px;
+            padding: 15px;
+            margin: 24px auto;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+        }
+        .chat-messages {
+            flex: 1;
+            overflow-y: auto;
+            margin-bottom: 10px;
+            background: #1f1f1f;
+            border-radius: 8px;
+            padding: 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .message {
+            max-width: 90%;
+            padding: 10px 12px;
+            border-radius: 8px;
+            background: linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.01));
+            border: 1px solid rgba(255,255,255,0.03);
+            color: #eee;
+        }
+        .message.user {
+            align-self: flex-end;
+            background: linear-gradient(180deg, #ffecb3, #ffd54f);
+            color: #222;
+        }
+        .meta {
+            display: flex;
+            justify-content: space-between;
+            font-size: 11px;
+            opacity: 0.85;
+            margin-bottom: 6px;
+        }
+        .text { white-space: pre-wrap; word-break: break-word; }
+
+        .actions { margin-top: 8px; display: flex; gap: 6px; }
+        .actions button { cursor: pointer; padding: 4px 8px; font-size: 12px; border-radius: 4px; border: none; }
+        .edit-btn { background: #3a3a3a; color: #fff; }
+        .resend-btn { background: #0055aa; color: #fff; }
+        .delete-btn { background: #aa0044; color: #fff; }
+        .save-btn { background: #007700; color: #fff; }
+        .cancel-btn { background: #666; color: #fff; }
+
+        .edit-area { margin-top: 8px; display: flex; gap: 6px; }
+        .edit-input { flex: 1; padding: 6px 8px; border-radius: 4px; border: 1px solid #444; }
+
+    .chat-input { display: flex; gap: 6px; }
+    .chat-input input { flex: 1; padding: 10px; border-radius: 6px; border: 1px solid #444; background: #111; color: #fff; }
+    .chat-input button { padding: 10px 14px; border-radius: 6px; border: none; background: #ffcc00; color: #222; cursor: pointer; }
+    .toolbar { display: flex; gap: 8px; margin-bottom: 8px; }
+    .toolbar button { padding: 6px 10px; border-radius: 6px; border: none; background: #444; color: #fff; cursor: pointer; }
+    .toolbar button:hover { background: #555; }
+
+    /* Trash panel */
+    .panel { position: absolute; left: 50%; transform: translateX(-50%); bottom: 80px; background: #111; color: #fff; padding: 12px; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.6); max-width: 90%; width: 640px; display: none; z-index: 10000; }
+    .panel h3 { margin: 0 0 8px 0; font-size: 14px; }
+    .panel .trash-list { max-height: 240px; overflow:auto; margin: 8px 0; }
+    .panel .trash-item { padding: 8px; border-bottom: 1px solid rgba(255,255,255,0.03); display:flex; justify-content:space-between; gap:12px; }
+    .panel .trash-item button { margin-left:6px; }
+    </style>
+</head>
+<body>
+    <div class="chatbox">
+        <div class="toolbar" aria-hidden="false">
+            <button id="exportBtn" type="button">Export</button>
+            <button id="importBtn" type="button">Import</button>
+            <input id="importFile" type="file" accept="application/json" style="display:none" />
+            <button id="trashToggleBtn" type="button">Trash</button>
+            <button id="clearBtn" type="button">Clear</button>
+        </div>
+        <div class="panel" id="trashPanel" role="dialog" aria-hidden="true">
+            <h3>Trash</h3>
+            <div class="trash-list" id="trashList"></div>
+            <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:8px;"><button id="emptyTrashBtn">Empty Trash</button><button id="closeTrashBtn">Close</button></div>
+        </div>
+        <div class="chat-messages" id="chatMessages"></div>
+        <form class="chat-input" onsubmit="sendMessage(event)">
+            <input type="text" id="chatInput" placeholder="Type your message..." autocomplete="off" />
+            <button type="submit">Send</button>
+        </form>
+    </div>
+    <script>
+        // Client-only editable chat messages with localStorage persistence.
+        const STORAGE_KEY = 'chat_messages_v1';
+        // Keep a transient slot for last deleted message (for undo)
+        let lastDeleted = null; // { msg, timeout }
+
+        function loadMessages() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                const list = raw ? JSON.parse(raw) : [];
+                // migrate old items that don't have history
+                return list.map(m => ({ ...m, history: m.history || [{ text: m.text, ts: m.ts || Date.now() }] }));
+            } catch (e) { return []; }
+        }
+
+        function saveMessages(list) {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+        }
+
+        function renderMessages() {
+            const container = document.getElementById('chatMessages');
+            container.innerHTML = '';
+            const list = loadMessages();
+            for (const msg of list) {
+                const el = renderMessageElement(msg);
+                container.appendChild(el);
+            }
+            container.scrollTop = container.scrollHeight;
+        }
+
+        function renderMessageElement(msg) {
+            const el = document.createElement('div');
+            el.className = 'message ' + (msg.sender === 'You' ? 'user' : '');
+            el.dataset.id = msg.id;
+
+            const header = document.createElement('div');
+            header.className = 'meta';
+            const sender = document.createElement('strong');
+            sender.textContent = msg.sender;
+            const time = document.createElement('span');
+            time.className = 'time';
+            time.textContent = new Date(msg.ts).toLocaleString();
+            header.appendChild(sender);
+            header.appendChild(time);
+
+            const body = document.createElement('div');
+            body.className = 'text';
+            body.textContent = msg.text;
+
+            el.appendChild(header);
+            el.appendChild(body);
+
+            if (msg.sender === 'You') {
+                const actions = document.createElement('div');
+                actions.className = 'actions';
+
+                const editBtn = document.createElement('button');
+                editBtn.className = 'edit-btn';
+                editBtn.type = 'button';
+                editBtn.textContent = 'Edit';
+                editBtn.addEventListener('click', () => beginEdit(msg.id));
+
+                const historyBtn = document.createElement('button');
+                historyBtn.className = 'edit-btn';
+                historyBtn.type = 'button';
+                historyBtn.textContent = 'History';
+                historyBtn.addEventListener('click', () => toggleHistory(msg.id));
+
+                const resendBtn = document.createElement('button');
+                resendBtn.className = 'resend-btn';
+                resendBtn.type = 'button';
+                resendBtn.textContent = 'Duplicate';
+                resendBtn.addEventListener('click', () => duplicateMessage(msg.id));
+
+                const deleteBtn = document.createElement('button');
+                deleteBtn.className = 'delete-btn';
+                deleteBtn.type = 'button';
+                deleteBtn.textContent = 'Delete';
+                deleteBtn.addEventListener('click', () => deleteMessage(msg.id));
+
+                actions.appendChild(editBtn);
+                actions.appendChild(historyBtn);
+                actions.appendChild(resendBtn);
+                actions.appendChild(deleteBtn);
+                el.appendChild(actions);
+
+                // hidden history container
+                const historyContainer = document.createElement('div');
+                historyContainer.className = 'history-container';
+                historyContainer.style.display = 'none';
+                el.appendChild(historyContainer);
+            }
+
+            return el;
+        }
+
+        function addMessage(text) {
+            const list = loadMessages();
+            const now = Date.now();
+            const msg = {
+                id: now.toString() + Math.random().toString(36).slice(2),
+                sender: 'You',
+                text,
+                ts: now,
+                history: [{ text, ts: now }]
+            };
+            list.push(msg);
+            saveMessages(list);
+            renderMessages();
+        }
+
+        function deleteMessage(id) {
+            let list = loadMessages();
+            const idx = list.findIndex(m => m.id === id);
+            if (idx === -1) return;
+            const [deleted] = list.splice(idx, 1);
+            saveMessages(list);
+            // push to trash (multi-level)
+            pushToTrash(deleted);
+            renderMessages();
+            // show undo toast for the single-most-recent deletion
+            if (lastDeleted && lastDeleted.timeout) clearTimeout(lastDeleted.timeout);
+            lastDeleted = { msg: deleted };
+            showUndoToast();
+            lastDeleted.timeout = setTimeout(() => { lastDeleted = null; hideUndoToast(); }, 8000);
+        }
+
+        function duplicateMessage(id) {
+            const list = loadMessages();
+            const orig = list.find(m => m.id === id);
+            if (!orig) return;
+            const now = Date.now();
+            const msg = { id: now.toString() + Math.random().toString(36).slice(2), sender: 'You', text: orig.text, ts: now, history: [{ text: orig.text, ts: now }] };
+            list.push(msg);
+            saveMessages(list);
+            renderMessages();
+        }
+
+        function beginEdit(id) {
+            const list = loadMessages();
+            const i = list.findIndex(m => m.id === id);
+            if (i === -1) return;
+
+            const container = document.getElementById('chatMessages');
+            const msgEl = container.querySelector(`[data-id="${id}"]`);
+            if (!msgEl) return;
+            if (msgEl.querySelector('.edit-area')) return; // prevent duplicates
+
+            const currentText = list[i].text.replace(/ \(edited\)$/, '');
+            const editArea = document.createElement('div');
+            editArea.className = 'edit-area';
+
+            const input = document.createElement('input');
+            input.className = 'edit-input';
+            input.value = currentText;
+
+            const saveBtn = document.createElement('button');
+            saveBtn.className = 'save-btn';
+            saveBtn.type = 'button';
+            saveBtn.textContent = 'Save';
+            saveBtn.addEventListener('click', () => {
+                const newText = input.value.trim();
+                if (newText) {
+                    // push old text into history
+                    list[i].history = list[i].history || [];
+                    list[i].history.push({ text: list[i].text.replace(/ \(edited\)$/, ''), ts: list[i].ts });
+                    list[i].text = newText + ' (edited)';
+                    list[i].ts = Date.now();
+                    saveMessages(list);
+                    renderMessages();
+                }
+            });
+
+            const cancelBtn = document.createElement('button');
+            cancelBtn.className = 'cancel-btn';
+            cancelBtn.type = 'button';
+            cancelBtn.textContent = 'Cancel';
+            cancelBtn.addEventListener('click', () => {
+                editArea.remove();
+            });
+
+            // keyboard shortcuts for edit input
+            input.addEventListener('keydown', (ev) => {
+                if (ev.key === 'Enter') {
+                    ev.preventDefault();
+                    saveBtn.click();
+                } else if (ev.key === 'Escape') {
+                    ev.preventDefault();
+                    cancelBtn.click();
+                }
+            });
+
+            editArea.appendChild(input);
+            editArea.appendChild(saveBtn);
+            editArea.appendChild(cancelBtn);
+            msgEl.appendChild(editArea);
+            input.focus();
+            input.select();
+        }
+
+        function toggleHistory(id) {
+            const list = loadMessages();
+            const msg = list.find(m => m.id === id);
+            if (!msg) return;
+            const container = document.getElementById('chatMessages');
+            const msgEl = container.querySelector(`[data-id="${id}"]`);
+            if (!msgEl) return;
+            const histEl = msgEl.querySelector('.history-container');
+            if (!histEl) return;
+            if (histEl.style.display === 'none') {
+                // populate
+                histEl.innerHTML = '';
+                const versions = msg.history || [];
+                const listEl = document.createElement('ol');
+                listEl.style.margin = '6px 0 0 18px';
+                for (const [idx, v] of versions.entries()) {
+                    const item = document.createElement('li');
+                    const textSpan = document.createElement('span');
+                    textSpan.textContent = `${new Date(v.ts).toLocaleString()}: ${v.text}`;
+                    item.appendChild(textSpan);
+                    // allow revert to previous versions (skip the most recent current version if index === versions.length-1?)
+                    const revertBtn = document.createElement('button');
+                    revertBtn.textContent = 'Revert';
+                    revertBtn.style.marginLeft = '8px';
+                    revertBtn.addEventListener('click', () => {
+                        if (!confirm('Revert message to this version? This will add the current version to history.')) return;
+                        // perform revert
+                        const listAll = loadMessages();
+                        const i = listAll.findIndex(x => x.id === msg.id);
+                        if (i === -1) return;
+                        // push current into history
+                        listAll[i].history = listAll[i].history || [];
+                        listAll[i].history.push({ text: listAll[i].text.replace(/ \(edited\)$/, ''), ts: listAll[i].ts });
+                        listAll[i].text = v.text + ' (reverted)';
+                        listAll[i].ts = Date.now();
+                        saveMessages(listAll);
+                        renderMessages();
+                    });
+                    item.appendChild(revertBtn);
+                    listEl.appendChild(item);
+                }
+                histEl.appendChild(listEl);
+                histEl.style.display = 'block';
+            } else {
+                histEl.style.display = 'none';
+                histEl.innerHTML = '';
+            }
+        }
+
+        function showUndoToast() {
+            let toast = document.getElementById('undoToast');
+            if (!toast) {
+                toast = document.createElement('div');
+                toast.id = 'undoToast';
+                toast.style.position = 'absolute';
+                toast.style.left = '50%';
+                toast.style.transform = 'translateX(-50%)';
+                toast.style.bottom = '18px';
+                toast.style.background = '#111';
+                toast.style.color = '#fff';
+                toast.style.padding = '10px 14px';
+                toast.style.borderRadius = '8px';
+                toast.style.boxShadow = '0 6px 18px rgba(0,0,0,0.5)';
+                toast.style.zIndex = 9999;
+                const text = document.createElement('span');
+                text.textContent = 'Message deleted';
+                const btn = document.createElement('button');
+                btn.textContent = 'Undo';
+                btn.style.marginLeft = '12px';
+                btn.style.padding = '6px 10px';
+                btn.style.border = 'none';
+                btn.style.borderRadius = '6px';
+                btn.style.cursor = 'pointer';
+                btn.addEventListener('click', () => {
+                    if (lastDeleted && lastDeleted.msg) {
+                        restoreFromTrash(lastDeleted.msg.id);
+                        if (lastDeleted.timeout) clearTimeout(lastDeleted.timeout);
+                        lastDeleted = null;
+                        hideUndoToast();
+                    }
+                });
+                toast.appendChild(text);
+                toast.appendChild(btn);
+                document.body.appendChild(toast);
+            }
+            toast.style.display = 'block';
+        }
+
+        function hideUndoToast() {
+            const toast = document.getElementById('undoToast');
+            if (toast) toast.style.display = 'none';
+        }
+
+        function sendMessage(e) {
+            e.preventDefault();
+            const input = document.getElementById('chatInput');
+            const text = input.value.trim();
+            if (!text) return;
+            addMessage(text);
+            input.value = '';
+        }
+
+        // keyboard shortcuts for main input: Enter already sends via form submit; optionally handle other keys
+        document.addEventListener('DOMContentLoaded', () => {
+            renderMessages();
+            const form = document.querySelector('.chat-input');
+            form.addEventListener('submit', (e) => sendMessage(e));
+            // global Escape to cancel any inline edits
+            document.addEventListener('keydown', (ev) => {
+                if (ev.key === 'Escape') {
+                    // close any open edit-areas
+                    document.querySelectorAll('.edit-area').forEach(a => a.remove());
+                }
+            });
+            // toolbar wiring
+            document.getElementById('exportBtn').addEventListener('click', exportAll);
+            document.getElementById('importBtn').addEventListener('click', () => document.getElementById('importFile').click());
+            document.getElementById('importFile').addEventListener('change', handleImportFile);
+            document.getElementById('trashToggleBtn').addEventListener('click', toggleTrashPanel);
+            document.getElementById('closeTrashBtn').addEventListener('click', toggleTrashPanel);
+            document.getElementById('emptyTrashBtn').addEventListener('click', emptyTrash);
+            document.getElementById('clearBtn').addEventListener('click', () => { if (confirm('Clear all messages? This cannot be undone.')) { saveMessages([]); saveTrash([]); renderMessages(); } });
+            renderTrashPanel();
+        });
+        
+        // Trash storage + helpers
+        const TRASH_KEY = 'chat_trash_v1';
+
+        function loadTrash() {
+            try { const raw = localStorage.getItem(TRASH_KEY); return raw ? JSON.parse(raw) : []; } catch (e) { return []; }
+        }
+
+        function saveTrash(list) { localStorage.setItem(TRASH_KEY, JSON.stringify(list)); }
+
+        function pushToTrash(msg) {
+            const list = loadTrash();
+            const item = { ...msg, deletedAt: Date.now() };
+            list.push(item);
+            saveTrash(list);
+            renderTrashPanel();
+        }
+
+        function restoreFromTrash(id) {
+            let t = loadTrash();
+            const idx = t.findIndex(x => x.id === id);
+            if (idx === -1) return;
+            const [restored] = t.splice(idx, 1);
+            saveTrash(t);
+            const msgs = loadMessages();
+            msgs.push({ id: restored.id, sender: restored.sender || 'You', text: restored.text, ts: Date.now(), history: restored.history || [{ text: restored.text, ts: restored.ts || Date.now() }] });
+            saveMessages(msgs);
+            renderMessages();
+            renderTrashPanel();
+        }
+
+        function deleteFromTrash(id) {
+            let t = loadTrash();
+            t = t.filter(x => x.id !== id);
+            saveTrash(t);
+            renderTrashPanel();
+        }
+
+        function emptyTrash() {
+            if (!confirm('Permanently delete all items in Trash?')) return;
+            saveTrash([]);
+            renderTrashPanel();
+        }
+
+        function renderTrashPanel() {
+            const panel = document.getElementById('trashPanel');
+            const listEl = document.getElementById('trashList');
+            if (!panel || !listEl) return;
+            const t = loadTrash();
+            listEl.innerHTML = '';
+            if (t.length === 0) {
+                listEl.textContent = 'Trash is empty';
+                return;
+            }
+            for (const item of t.slice().reverse()) {
+                const row = document.createElement('div');
+                row.className = 'trash-item';
+                const left = document.createElement('div');
+                left.textContent = `${new Date(item.deletedAt).toLocaleString()} — ${item.text}`;
+                const right = document.createElement('div');
+                const restoreBtn = document.createElement('button'); restoreBtn.textContent = 'Restore'; restoreBtn.addEventListener('click', () => restoreFromTrash(item.id));
+                const delBtn = document.createElement('button'); delBtn.textContent = 'Delete'; delBtn.addEventListener('click', () => { if (confirm('Permanently delete this item?')) deleteFromTrash(item.id); });
+                right.appendChild(restoreBtn); right.appendChild(delBtn);
+                row.appendChild(left); row.appendChild(right);
+                listEl.appendChild(row);
+            }
+        }
+
+        function toggleTrashPanel() {
+            const panel = document.getElementById('trashPanel');
+            if (!panel) return;
+            if (panel.style.display === 'block') {
+                panel.style.display = 'none';
+                panel.setAttribute('aria-hidden', 'true');
+            } else {
+                panel.style.display = 'block';
+                panel.setAttribute('aria-hidden', 'false');
+                renderTrashPanel();
+            }
+        }
+
+        // Export / Import
+        function exportAll() {
+            const payload = { messages: loadMessages(), trash: loadTrash(), exportedAt: Date.now() };
+            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `chat-export-${new Date().toISOString().replace(/[:.]/g,'-')}.json`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+        }
+
+        async function handleImportFile(e) {
+            const f = e.target.files && e.target.files[0];
+            if (!f) return;
+            try {
+                const text = await f.text();
+                const data = JSON.parse(text);
+                let msgs = loadMessages();
+                if (Array.isArray(data.messages)) {
+                    // merge by id (skip duplicates)
+                    const ids = new Set(msgs.map(m => m.id));
+                    for (const m of data.messages) if (!ids.has(m.id)) msgs.push(m);
+                    saveMessages(msgs);
+                }
+                if (Array.isArray(data.trash)) {
+                    let t = loadTrash();
+                    const tids = new Set(t.map(x => x.id));
+                    for (const x of data.trash) if (!tids.has(x.id)) t.push(x);
+                    saveTrash(t);
+                }
+                renderMessages(); renderTrashPanel();
+                alert('Import successful');
+            } catch (err) {
+                alert('Import failed: ' + err.message);
+            } finally { e.target.value = ''; }
+        }
+    </script>

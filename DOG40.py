@@ -1,11 +1,7 @@
-a=set()
-n=int(input("Enter the n numbers: "))
-for i in range(n):
-    d=int(input("Enter the value: "))
-    a.add(d)
-print(a)
-for i in a:
-    if i%2==0:
-        print(i,"Even")
-    else:
-        print(i,"Odd")
+from turtle import *
+s = Turtle()
+s.right(750)
+s.forward(200)
+for i in range(1200):
+    s.right(199)
+    s.forward(200)
